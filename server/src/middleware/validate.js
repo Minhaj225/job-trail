@@ -13,6 +13,8 @@ export default function validate(schemas) {
       if (!schemas[part]) continue;
       const result = schemas[part].safeParse(req[part]);
       if (!result.success) {
+        // A bad :id param is its own error code (the only thing params carries).
+        if (part === 'params') return next(new AppError(400, 'INVALID_ID', 'Invalid id'));
         const details = result.error.issues.map((i) => ({
           field: i.path.join('.'),
           message: i.message,
