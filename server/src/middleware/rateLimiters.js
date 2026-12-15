@@ -1,4 +1,4 @@
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { config } from '../config/env.js';
 
 const MINUTE_MS = 60 * 1000;

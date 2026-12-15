@@ -16,6 +16,16 @@ export function validUser(overrides = {}) {
   };
 }
 
+/** Returns the raw `Set-Cookie` line for the refresh cookie, or undefined if there is none. */
+export function refreshCookieLine(res) {
+  return (res.headers['set-cookie'] ?? []).find((line) => line.startsWith('jt_refresh='));
+}
+
+/** Returns the refresh token value from a response's Set-Cookie header. */
+export function refreshCookieValue(res) {
+  return refreshCookieLine(res)?.split(';')[0].split('=')[1];
+}
+
 /** Header object for an authenticated request. */
 export function bearer(accessToken) {
   return { Authorization: `Bearer ${accessToken}` };
