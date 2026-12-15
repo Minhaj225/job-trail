@@ -4,7 +4,7 @@ import Button from '../ui/Button.jsx';
 export default function Pagination({ meta, onPageChange }) {
   const { page, totalPages, total } = meta;
   return (
-    <nav aria-label="Pagination" className="flex items-center justify-between gap-3">
+    <nav aria-label="Pagination" className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-sm text-slate-600">
         Page {page} of {totalPages} <span className="text-slate-400">({total} total)</span>
       </p>
