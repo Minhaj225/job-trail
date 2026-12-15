@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
+import authRoutes from './auth.routes.js';
 
 const router = Router();
 
@@ -9,6 +10,7 @@ router.get('/health', (req, res) => {
   res.json({ data: { status: 'ok', db } });
 });
 
-// /auth and /applications are mounted here in later phases.
+router.use('/auth', authRoutes);
+// /applications is mounted here in a later phase.
 
 export default router;
