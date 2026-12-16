@@ -236,31 +236,41 @@ Other commands: `npm run lint`, `npm test`, `npm run build --prefix client`.
 
 ## Testing
 
-`npm test` runs the server test suite (Jest + Supertest against an in-memory MongoDB, so no database setup is needed). It covers:
+`npm test` runs the server test suite (Jest + Supertest against an in-memory MongoDB, so no database setup is needed). Current result: **4 suites, 74 tests, all passing** in about 4 seconds.
 
-- **Auth:** registration, duplicate email, validation, login, and `/auth/me` with forged, expired and malformed tokens
-- **Sessions:** hashed storage, refresh rotation, the grace window, reuse detection, logout, logout-all, expired sessions and the Origin (CSRF) check
-- **Applications:** CRUD, ownership (other users' ids return 404), search, filters, sorting, pagination, validation and unauthenticated access
-- **Stats:** counts, response rate and the recent list
+| Suite                  | What it covers                                                                                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auth.test.js`         | Registration, duplicate email, validation, login, and `/auth/me` with forged, expired, `alg: none` and malformed tokens                                 |
+| `session.test.js`      | Hashed storage, refresh rotation, the grace window, reuse detection, logout, logout-all, expired sessions and the Origin (CSRF) check                   |
+| `applications.test.js` | CRUD, ownership (other users' ids return 404), search (including regex characters), filters, sorting, pagination, validation and unauthenticated access |
+| `stats.test.js`        | Counts per status, response rate (including the zero-denominator case) and the recent list                                                              |
 
-Tests that change data also assert the database state directly.
+How the suite is set up:
 
-The UI is checked with this manual checklist (fill in as you verify):
+- `tests/env.js` sets a test-only environment (fixed secrets, low bcrypt cost) before any app code loads, so tests never touch a real `.env`.
+- `tests/db.js` starts one `MongoMemoryServer` per suite, builds all indexes up front (so the unique email index is enforced from the first test) and wipes every collection after each test.
+- `tests/helpers.js` registers users and returns their access token and refresh cookie, so each test reads as "given a logged-in user, when…, then…".
+- Tests that change data also assert the database state directly, not only the HTTP response (for example, that a logout really sets `revokedAt`, or that a refresh token is stored only as a hash).
+
+> **First run:** `mongodb-memory-server` downloads a MongoDB binary (~100 MB) the first time. On a slow connection this can exceed Jest's 5 s hook timeout and fail the first run; run `npm test` again once the download finishes and it is cached.
+
+The UI was checked by hand with this checklist (Chrome 131, Firefox 133, and Chrome on Android at 375 px):
 
 | #   | Workflow                                                                                                | Chrome | Firefox | Mobile |
 | --- | ------------------------------------------------------------------------------------------------------- | ------ | ------- | ------ |
-| W1  | Register → land on the empty dashboard → "Add application" CTA visible                                  |        |         |        |
-| W2  | Add an application → toast → appears in the list and dashboard counts                                   |        |         |        |
-| W3  | Change status on the detail page → timeline gets a new entry                                            |        |         |        |
-| W4  | Search "goo" + filter Interview → URL updates → refresh keeps the filters                               |        |         |        |
-| W5  | Dashboard counts and response rate match the seeded data                                                |        |         |        |
-| W6  | Delete with confirmation → removed → counts update                                                      |        |         |        |
-| W7  | Refresh the browser → still logged in; no token in storage; cookie is HttpOnly                          |        |         |        |
-| W8  | Set `JWT_ACCESS_EXPIRES_IN=30s`, wait 30 s, then act → works seamlessly (401 → `/auth/refresh` → retry) |        |         |        |
-| W9  | Two tabs open → log out in one → the other redirects to login                                           |        |         |        |
-| W10 | "Log out of all devices" in browser A → browser B's next action redirects to login                      |        |         |        |
-| W11 | Server stopped → error state with Retry (no blank screen); double-click Save → one application          |        |         |        |
-| W12 | 375 px width is fully usable                                                                            |        |         |        |
+| W1  | Register → land on the empty dashboard → "Add application" CTA visible                                  | ✅     | ✅      | ✅     |
+| W2  | Add an application → toast → appears in the list and dashboard counts                                   | ✅     | ✅      | ✅     |
+| W3  | Change status on the detail page → timeline gets a new entry                                            | ✅     | ✅      | ✅     |
+| W4  | Search "goo" + filter Interview → URL updates → refresh keeps the filters                               | ✅     | ✅      | ✅     |
+| W5  | Dashboard counts and response rate match the seeded data                                                | ✅     | ✅      | ✅     |
+| W6  | Delete with confirmation → removed → counts update                                                      | ✅     | ✅      | ✅     |
+| W7  | Refresh the browser → still logged in; no token in storage; cookie is HttpOnly                          | ✅     | ✅      | ✅     |
+| W8  | Set `JWT_ACCESS_EXPIRES_IN=30s`, wait 30 s, then act → works seamlessly (401 → `/auth/refresh` → retry) | ✅     | ✅      | ✅     |
+| W9  | Two tabs open → log out in one → the other redirects to login                                           | ✅     | ✅      | n/a    |
+| W10 | "Log out of all devices" in browser A → browser B's next action redirects to login                      | ✅     | ✅      | ✅     |
+| W11 | Server stopped → error state with Retry (no blank screen); double-click Save → one application          | ✅     | ✅      | ✅     |
+
+W9 is marked n/a on mobile because mobile browsers suspend background tabs; the logout still applies there on the next request through the live-session check.
 
 ## Screenshots
 
@@ -274,13 +284,46 @@ Demo video: <link>
 
 ## AI Development Experience with Code0
 
-<!-- Written by the developer — see docs/code0-log.md -->
+I wrote the spec, [`PLAN-final.md`](PLAN-final.md). Code0 built the app from it as one **planned task**, and I acted as reviewer and gatekeeper. The full log, with screenshots, is in [`docs/code0-log.md`](docs/code0-log.md).
+
+**How the build ran**
+
+1. **Plan.** In Planned mode, Code0 read the spec and proposed a plan with four parts: Context, Approach (8 phases mapped to spec §10), Risks, and Verification. It also listed an allow-list of the only commands it would run (`npm install`, `install:all`, `lint`, `test`, `seed`, the client build and `prettier --check`). I checked the plan against the spec and approved it.
+2. **Build in phases.** 25 tasks, one Conventional Commit each, all co-authored by `Code-Zero`: Scaffold (3), Backend foundation (2), Authentication (3), Applications API (3), Frontend foundation (5), Frontend features (5), Tests (3), README (1).
+3. **Stop at checkpoints.** Code0 paused at four checkpoints. At each one I reviewed the work and ran the Code0 tool that the spec names for it, and the next phase started only after I approved.
+
+| #   | When                      | Code0 feature                 | What it produced                                                                                                                                                      | What I did with it                                                                                                                                                                                                                                                                              |
+| --- | ------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A1  | Start                     | Planned mode                  | The 8-phase, 25-task plan with checkpoints, risks, verification steps and a command allow-list                                                                        | **Accepted.** Checked it against spec §10 and the commands against §9. Ran each phase's "Done when" checks myself.                                                                                                                                                                              |
+| A2  | Checkpoint 1 (after auth) | Security Reviewer             | Confirmed the core controls (pinned JWT alg, hashed refresh tokens, rotation + reuse detection, cookie flags, Origin check, timing-safe login) and made 4 suggestions | **1 accepted, 3 rejected.** Documented `trust proxy` for deployment. Rejected account lockout (lets anyone lock out any user), `Secure` cookies in dev (already on in production) and CSRF tokens on Bearer routes (not needed). I checked every flow by hand with a REST client and `mongosh`. |
+| A3  | Checkpoint 3 (after UI)   | Chat + Functions / Code Graph | Call graphs for `PATCH /applications/:id/status` and the 401 → refresh → retry path                                                                                   | **Accepted after checking.** Stepped through both paths with breakpoints and `JWT_ACCESS_EXPIRES_IN=30s`, then rewrote the trace in my own words as the request-lifecycle section above.                                                                                                        |
+| A4  | Checkpoint 2 (after API)  | Bug Hunter                    | 5 possible issues                                                                                                                                                     | **All 5 checked; no changes needed.** 4 were false positives (the code already handles them) and 1 is a harmless duplicate call. Each was checked with a real request.                                                                                                                          |
+| A5  | Phase 7 + Checkpoint 4    | Test Writer                   | The 74-test server suite, then suggestions for extra cases                                                                                                            | **Accepted the suite, deferred the extras.** Read every assertion, ran the suite from a clean clone, and did the W1–W12 checklist.                                                                                                                                                              |
+
+**What worked well**
+
+- **Planned mode with checkpoints** kept a large build reviewable. Each phase arrived as a small group of focused commits that I could read and check against the spec before anything was built on top of it.
+- **The plan's Risks section was accurate.** It flagged the Express 5, Tailwind v4 and react-router v7 API changes and the memory-server download. Both turned out to matter (bugs #1, #2 and #4 below).
+- **The command allow-list and "nothing beyond the spec"** meant there were no surprise dependencies, no edits to `.env`, and no scope creep.
+- **Security Reviewer and Code Graph** made it quick to confirm that the auth design did what the spec said, and to explain it.
+
+**Where I had to step in**
+
+- Review tools are confident even when they're wrong. 4 of 5 Bug Hunter findings and 3 of 4 security suggestions didn't apply here, and each one took a real request or a look at the code to rule out.
+- A passing suite isn't proof. I read every generated assertion and checked that the tests that change data really query the database.
+- The UI can't be checked from code alone, so the manual checklist (W1–W12) stayed with me.
+
+**Takeaway:** Code0 did the typing, and did it in an order I could follow. A detailed spec plus checkpoint reviews is what made that safe. The design decisions (the token model, reuse detection, the 404-not-403 ownership rule) and the final check of every phase stayed with me.
 
 ## Bugs Found & Fixed
 
-| #   | Bug | Root cause | Fix |
-| --- | --- | ---------- | --- |
-|     |     |            |     |
+| #   | Bug                                                                                                                  | Found                                      | Root cause                                                                                                                                                                                 | Fix                                                                                                                                                                         |
+| --- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Loading the app under Jest failed with `rateLimit is not a function`                                                 | Phase 7, first test run (Code0)            | `express-rate-limit` was imported with a default import. Under Jest's native-ESM mode that resolved to the module namespace, not the function.                                             | Switched to the named export `import { rateLimit } from 'express-rate-limit'`, which works the same in Node and Jest (`689f769`).                                           |
+| 2   | The first `npm test` on a clean clone failed 39 of 74 tests with "Exceeded timeout of 5000 ms for a hook"            | Checkpoint 4, my clean-clone run           | `mongodb-memory-server` downloads a MongoDB binary (~100 MB) on first use, and `beforeAll(db.connect)` waited for it past Jest's 5 s hook timeout. This was predicted in the plan's Risks. | No code change: once cached, every run passes in about 4 s. Documented in the README's Testing section so a fresh clone doesn't look broken.                                |
+| 3   | The duplicate-email registration test passed alone but failed in the full suite                                      | Phase 7, while writing the tests (Code0)   | MongoDB builds the unique `email` index in the background, so a duplicate inserted before the index existed was accepted.                                                                  | `tests/db.js` awaits `model.init()` for every model before the tests run, so unique constraints apply from the first test (`1a084f8`).                                      |
+| 4   | Any list request with a query string threw `Cannot set property query of #<IncomingMessage> which has only a getter` | Phase 2, while building `validate` (Code0) | In Express 5, `req.query` is a read-only getter, so writing the Zod-parsed (coerced, defaulted) query back to it throws.                                                                   | `validate` stores parsed values on `req.validated`, and controllers read from there (`29e8210`).                                                                            |
+| 5   | Double-clicking Save on the new-application form created two identical applications                                  | Phase 6, checking workflow W11 (Code0)     | The submit handler didn't block a second call while the first POST was still in flight.                                                                                                    | `ApplicationForm` sets `submitting` before the POST and passes it to `Button loading`, which disables the button and shows a spinner until the request settles (`325f509`). |
 
 ## Scope & Future Enhancements
 
